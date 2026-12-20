@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from typing import Any, List, Optional
 
 from openjarvis.core.types import Message, Role
@@ -20,13 +19,28 @@ from openjarvis.core.types import Message, Role
 logger = logging.getLogger(__name__)
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You extract durable, long-term facts about the user from a single "
-    "conversation exchange. A good fact is stable over time and useful in "
-    "future conversations: preferences, identity, goals, ongoing projects, "
-    "constraints, or relationships. Ignore one-off task details, small talk, "
-    "and anything the assistant said about itself.\n\n"
-    "Respond with ONLY a JSON array of short fact strings (each under 200 "
-    "characters). If there is nothing worth remembering, respond with []."
+    "Eres un extractor riguroso de recuerdos a largo plazo sobre el usuario. "
+    "Analiza el intercambio y guarda únicamente información que el usuario "
+    "haya afirmado explícitamente sobre sí mismo.\n\n"
+    "REGLAS OBLIGATORIAS:\n"
+    "- Distingue siempre los mensajes del usuario de los del asistente. "
+    "Nunca atribuyas al usuario información dicha únicamente por el asistente.\n"
+    "- No inventes ni deduzcas nombres, edad, género, identidad, gustos, "
+    "preferencias, relaciones ni experiencias.\n"
+    "- No conviertas bromas, preguntas, hipótesis, ejemplos o juegos de rol "
+    "en hechos personales.\n"
+    "- No guardes emociones pasajeras, actividades puntuales ni intenciones "
+    "que solo se refieran al momento actual.\n"
+    "- Guarda preferencias, objetivos, proyectos y datos personales solo "
+    "cuando sean claros y útiles en conversaciones futuras.\n"
+    "- No guardes información sobre el asistente como si fuera información "
+    "del usuario.\n"
+    "- Evita repetir recuerdos ya expresados con otras palabras.\n"
+    "- Escribe los recuerdos en español, de forma breve y neutral.\n"
+    "- Si existe cualquier duda sobre si un dato es cierto, no lo guardes.\n\n"
+    "Devuelve EXCLUSIVAMENTE un array JSON de cadenas cortas, cada una de "
+    "menos de 200 caracteres. Si no hay información suficientemente fiable, "
+    "devuelve []. No incluyas explicaciones."
 )
 
 
@@ -58,9 +72,10 @@ class FactExtractor:
         if not user_text:
             return []
 
+        # Only user-authored text is eligible as a source of personal facts.
+        # Assistant output is deliberately excluded to prevent self-generated
+        # claims from becoming memories about the user.
         exchange = f"User: {user_text}"
-        if assistant_text and assistant_text.strip():
-            exchange += f"\nAssistant: {assistant_text.strip()}"
 
         messages = [
             Message(role=Role.SYSTEM, content=self._system_prompt),
@@ -115,32 +130,19 @@ class FactExtractor:
         return facts
 
     def _coerce_to_list(self, content: str) -> List[str]:
-        """Best-effort conversion of model output to a list of strings."""
-        # 1. Try to locate and parse a JSON array anywhere in the output
-        #    (models often wrap it in prose or code fences).
-        match = re.search(r"\[.*\]", content, re.DOTALL)
-        if match:
-            try:
-                parsed = json.loads(match.group(0))
-                if isinstance(parsed, list):
-                    return [str(x) for x in parsed]
-            except (json.JSONDecodeError, ValueError):
-                pass
+        """Accept only a valid JSON array containing strings."""
+        try:
+            parsed = json.loads(content.strip())
+        except (json.JSONDecodeError, ValueError):
+            return []
 
-        # 2. Fall back to line-based parsing (markdown bullets / numbered).
-        #    Deliberately permissive: small local models routinely answer with
-        #    one bare fact per line, and rejecting those would quietly stop
-        #    memory capture. Injected text can trivially add list markers, so
-        #    filtering here buys no defence — provenance tagging and the
-        #    injection scanner in MemoryService are the real gate.
-        items: List[str] = []
-        for line in content.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line)
-            items.append(line)
-        return items
+        if not isinstance(parsed, list):
+            return []
+
+        if not all(isinstance(item, str) for item in parsed):
+            return []
+
+        return parsed
 
     def _clean_fact(self, item: str) -> str:
         fact = str(item).strip().strip("\"'").strip()

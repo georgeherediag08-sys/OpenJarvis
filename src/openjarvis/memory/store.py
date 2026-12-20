@@ -158,6 +158,10 @@ class FactStore(ABC):
         by :meth:`list`. Returns True if a fact was updated."""
         raise NotImplementedError
 
+    def delete(self, index: int) -> bool:
+        """Remove one fact by its 0-based list index."""
+        raise NotImplementedError
+
     def add_many(self, texts: Iterable[str], source: str = "") -> int:
         """Store several facts, returning the count of newly stored ones."""
         added = 0
@@ -378,6 +382,16 @@ class LocalFactStore(FactStore):
         with self._lock:
             self._sync_from_disk_locked()
             return list(self._facts)
+
+    def delete(self, index: int) -> bool:
+        """Atomically remove one fact by its 0-based list index."""
+        with self._lock, _cross_process_lock(self._lock_path()):
+            self._sync_from_disk_locked()
+            if not 0 <= index < len(self._facts):
+                return False
+            del self._facts[index]
+            self._flush()
+        return True
 
     def clear(self) -> int:
         with self._lock, _cross_process_lock(self._lock_path()):

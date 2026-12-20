@@ -126,6 +126,48 @@ def test_persistence_across_instances(tmp_path):
     assert [f.text for f in reloaded.list()] == ["durable fact"]
 
 
+def test_delete_removes_only_selected_fact(tmp_path):
+    store = LocalFactStore(tmp_path / "facts.jsonl")
+    store.add("one")
+    store.add("two")
+    store.add("three")
+
+    assert store.delete(1) is True
+    assert [fact.text for fact in store.list()] == ["one", "three"]
+
+
+def test_delete_rejects_invalid_indices(tmp_path):
+    store = LocalFactStore(tmp_path / "facts.jsonl")
+    store.add("one")
+
+    assert store.delete(-1) is False
+    assert store.delete(1) is False
+    assert store.count() == 1
+
+
+def test_delete_persists_across_instances(tmp_path):
+    path = tmp_path / "facts.jsonl"
+    store = LocalFactStore(path)
+    store.add("one")
+    store.add("two")
+
+    assert store.delete(0) is True
+    assert [fact.text for fact in LocalFactStore(path).list()] == ["two"]
+
+
+def test_delete_syncs_external_changes_before_removing(tmp_path):
+    path = tmp_path / "facts.jsonl"
+    running = LocalFactStore(path)
+    other = LocalFactStore(path)
+
+    running.add("old")
+    other.clear()
+    other.add("new")
+
+    assert running.delete(0) is True
+    assert LocalFactStore(path).count() == 0
+
+
 def test_clear(tmp_path):
     path = tmp_path / "facts.jsonl"
     store = LocalFactStore(path)

@@ -27,10 +27,23 @@ def test_parses_json_array():
     assert facts == ["User likes coffee", "User lives in Berlin"]
 
 
-def test_parses_json_array_wrapped_in_prose():
+def test_rejects_json_array_wrapped_in_prose():
     engine = FakeEngine('Sure! Here are the facts:\n["Fact A", "Fact B"]\nDone.')
     extractor = FactExtractor(engine, "m")
-    assert extractor.extract("hi", "hello") == ["Fact A", "Fact B"]
+    assert extractor.extract("hi", "hello") == []
+
+
+def test_assistant_text_is_not_sent_to_engine():
+    engine = FakeEngine('["User likes coffee"]')
+    extractor = FactExtractor(engine, "m")
+
+    extractor.extract("I like coffee", "The user is a professional chef.")
+
+    messages = engine.calls[0][0]
+    sent_text = "\n".join(str(message.content) for message in messages)
+
+    assert "I like coffee" in sent_text
+    assert "professional chef" not in sent_text
 
 
 def test_empty_array_returns_no_facts():
@@ -39,13 +52,10 @@ def test_empty_array_returns_no_facts():
     assert extractor.extract("just chatting", "ok") == []
 
 
-def test_line_fallback_for_bullets():
+def test_rejects_bullet_list_without_json():
     engine = FakeEngine("- User is a teacher\n- User has two kids\n")
     extractor = FactExtractor(engine, "m")
-    assert extractor.extract("about me", "noted") == [
-        "User is a teacher",
-        "User has two kids",
-    ]
+    assert extractor.extract("about me", "noted") == []
 
 
 def test_dedupe_within_turn():

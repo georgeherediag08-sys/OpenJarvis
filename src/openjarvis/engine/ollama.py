@@ -84,6 +84,18 @@ def _default_num_ctx() -> int:
         return 16384
 
 
+def _ollama_keep_alive(kwargs: Dict[str, Any]) -> str | int:
+    """Resolve Ollama model residency duration.
+
+    Per-request ``keep_alive`` overrides ``JARVIS_KEEP_ALIVE``.
+    Defaults to 10 minutes to avoid unnecessary model unloads.
+    """
+    value = kwargs.get("keep_alive")
+    if value is not None:
+        return value
+    return os.environ.get("JARVIS_KEEP_ALIVE", "10m")
+
+
 def _ollama_request_options(
     *,
     temperature: float,
@@ -160,6 +172,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                         pass
         payload: Dict[str, Any] = {
             "model": model,
+            "keep_alive": _ollama_keep_alive(kwargs),
             "messages": msg_dicts,
             "stream": False,
             "options": _ollama_request_options(
@@ -282,6 +295,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
     ) -> AsyncIterator[str]:
         payload: Dict[str, Any] = {
             "model": model,
+            "keep_alive": _ollama_keep_alive(kwargs),
             "messages": messages_to_dicts(messages),
             "stream": True,
             "options": _ollama_request_options(
@@ -381,6 +395,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
 
         payload: Dict[str, Any] = {
             "model": model,
+            "keep_alive": _ollama_keep_alive(kwargs),
             "messages": msg_dicts,
             "stream": True,
             "options": _ollama_request_options(

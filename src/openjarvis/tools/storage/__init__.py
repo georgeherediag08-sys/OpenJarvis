@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import logging
 
 # Always-available backend
@@ -25,6 +26,12 @@ _OPTIONAL_STORAGE_BACKENDS = (
 
 for _backend in _OPTIONAL_STORAGE_BACKENDS:
     try:
+        # ColBERT requires PyTorch; skip it when its own package is absent.
+        if (
+            _backend == "colbert_backend"
+            and importlib.util.find_spec("colbert") is None
+        ):
+            continue
         importlib.import_module(f"openjarvis.tools.storage.{_backend}")
     except ImportError as _exc:
         logger.debug("Optional storage backend %s not loaded: %s", _backend, _exc)

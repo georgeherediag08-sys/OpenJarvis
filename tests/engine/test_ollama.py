@@ -533,3 +533,74 @@ class TestOllamaHostNormalization:
                 return_value=httpx.Response(200, json={"models": []})
             )
             assert engine.health() is True
+
+
+@requires_respx
+class TestOllamaKeepAlive:
+    def test_generate_sends_keep_alive(self, engine: OllamaEngine) -> None:
+        with respx.mock:
+            route = respx.post("http://testhost:11434/api/chat").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={"message": {"role": "assistant", "content": "Hello"}},
+                )
+            )
+            engine.generate(
+                [Message(role=Role.USER, content="Hi")],
+                model="qwen3:8b",
+                keep_alive="7m",
+            )
+
+        payload = json.loads(route.calls.last.request.content)
+        assert payload["keep_alive"] == "7m"
+        assert "keep_alive" not in payload["options"]
+
+
+class TestOllamaKeepAliveAsync:
+    @pytest.mark.asyncio
+    async def test_stream_sends_keep_alive(self) -> None:
+        captured = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(
+                200,
+                text=json.dumps({"message": {"content": "Hi"}, "done": True}) + "\n",
+            )
+
+        engine = OllamaEngine(host="http://localhost:11434")
+        engine._async_transport = httpx.MockTransport(handler)
+
+        async for _ in engine.stream(
+            [Message(role=Role.USER, content="Hi")],
+            model="qwen3:8b",
+            keep_alive="7m",
+        ):
+            pass
+
+        assert captured["keep_alive"] == "7m"
+        assert "keep_alive" not in captured["options"]
+
+    @pytest.mark.asyncio
+    async def test_stream_full_sends_keep_alive(self) -> None:
+        captured = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(
+                200,
+                text=json.dumps({"message": {"content": "Hi"}, "done": True}) + "\n",
+            )
+
+        engine = OllamaEngine(host="http://localhost:11434")
+        engine._async_transport = httpx.MockTransport(handler)
+
+        async for _ in engine.stream_full(
+            [Message(role=Role.USER, content="Hi")],
+            model="qwen3:8b",
+            keep_alive="7m",
+        ):
+            pass
+
+        assert captured["keep_alive"] == "7m"
+        assert "keep_alive" not in captured["options"]

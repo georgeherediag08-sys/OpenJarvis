@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from openjarvis.engine.ollama import _ollama_request_options
+from openjarvis.engine.ollama import _ollama_keep_alive, _ollama_request_options
 
 
 def test_with_explicit_runtime_kwargs() -> None:
@@ -24,3 +24,17 @@ def test_default_num_ctx_when_omitted(monkeypatch) -> None:  # noqa: ANN001
     )
     assert opts["num_ctx"] == 24576
     assert "num_gpu" not in opts
+
+
+def test_default_keep_alive() -> None:
+    assert _ollama_keep_alive({}) == "10m"
+
+
+def test_keep_alive_from_environment(monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setenv("JARVIS_KEEP_ALIVE", "30m")
+    assert _ollama_keep_alive({}) == "30m"
+
+
+def test_explicit_keep_alive_overrides_environment(monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setenv("JARVIS_KEEP_ALIVE", "30m")
+    assert _ollama_keep_alive({"keep_alive": "1h"}) == "1h"

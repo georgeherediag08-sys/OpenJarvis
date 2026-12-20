@@ -76,3 +76,30 @@ def test_optional_loader_does_not_swallow_programming_errors(monkeypatch):
     monkeypatch.setattr(importlib, "import_module", broken_import)
     with pytest.raises(RuntimeError, match="programming error"):
         importlib.reload(package)
+
+
+def test_storage_skips_colbert_backend_when_dependency_is_missing(monkeypatch):
+    import openjarvis.tools.storage as package
+
+    original_import = importlib.import_module
+    original_find_spec = importlib.util.find_spec
+    attempted = []
+
+    def controlled_find_spec(name, *args, **kwargs):
+        if name == "colbert":
+            return None
+        return original_find_spec(name, *args, **kwargs)
+
+    def tracked_import(name, package=None):
+        attempted.append(name)
+        return original_import(name, package)
+
+    monkeypatch.setattr(importlib.util, "find_spec", controlled_find_spec)
+    monkeypatch.setattr(importlib, "import_module", tracked_import)
+    importlib.reload(package)
+
+    assert "openjarvis.tools.storage.colbert_backend" not in attempted
+    assert "openjarvis.tools.storage.bm25" in attempted
+    assert "openjarvis.tools.storage.faiss_backend" in attempted
+    assert "openjarvis.tools.storage.hybrid" in attempted
+    assert "openjarvis.tools.storage.dense" in attempted
