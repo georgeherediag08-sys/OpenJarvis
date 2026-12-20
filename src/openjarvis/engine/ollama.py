@@ -84,6 +84,15 @@ def _default_num_ctx() -> int:
         return 16384
 
 
+def _default_num_thread() -> int | None:
+    """Optional default CPU thread count from JARVIS_NUM_THREAD."""
+    try:
+        value = int(os.environ["JARVIS_NUM_THREAD"])
+        return value if value > 0 else None
+    except (KeyError, ValueError):
+        return None
+
+
 def _ollama_keep_alive(kwargs: Dict[str, Any]) -> str | int:
     """Resolve Ollama model residency duration.
 
@@ -113,6 +122,11 @@ def _ollama_request_options(
         options["num_ctx"] = _default_num_ctx()
     if kwargs.get("num_gpu") is not None:
         options["num_gpu"] = int(kwargs["num_gpu"])
+    num_thread = kwargs.get("num_thread")
+    if num_thread is None:
+        num_thread = _default_num_thread()
+    if num_thread is not None:
+        options["num_thread"] = int(num_thread)
     return options
 
 

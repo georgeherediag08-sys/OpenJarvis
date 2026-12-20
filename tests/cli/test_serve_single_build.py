@@ -180,6 +180,51 @@ def _run_serve(
         return CliRunner().invoke(cli, ["serve"], catch_exceptions=False)
 
 
+@pytest.mark.parametrize(
+    "api_key",
+    [
+        "DEEPSEEK_API_KEY",
+        "MINIMAX_API_KEY",
+        "ATLASCLOUD_API_KEY",
+        "OPENAI_CODEX_API_KEY",
+    ],
+)
+def test_serve_detects_additional_cloud_provider_keys(tmp_path, monkeypatch, api_key):
+    """Each supported cloud credential must activate CloudEngine."""
+    cloud_keys = (
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENROUTER_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "MINIMAX_API_KEY",
+        "ATLASCLOUD_API_KEY",
+        "OPENAI_CODEX_API_KEY",
+    )
+    for key in cloud_keys:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(api_key, "test-key")
+
+    cloud_engine = MagicMock()
+    cloud_engine.health.return_value = True
+    monkeypatch.setattr(
+        "openjarvis.engine.cloud.CloudEngine",
+        lambda: cloud_engine,
+    )
+
+    result = _run_serve(
+        tmp_path,
+        monkeypatch,
+        build_spy=MagicMock(),
+        set_system_spy=MagicMock(),
+    )
+
+    assert result.exit_code == 0, result.output
+    cloud_engine.health.assert_called_once_with()
+    assert "Cloud:" in result.output
+
+
 def test_serve_does_not_call_systembuilder_build(tmp_path, monkeypatch):
     """The redundant second full build is gone (#263)."""
     build_spy = MagicMock(
