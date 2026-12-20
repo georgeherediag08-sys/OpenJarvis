@@ -103,3 +103,33 @@ def test_play_audio_file_stops_on_failure_or_interrupt(monkeypatch, failure):
     with pytest.raises(type(failure)):
         play_audio_file("digest.wav")
     device.stop.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("shape", "expected_channels"),
+    [((100,), 1), ((100, 2), 2)],
+)
+def test_play_wav_uses_blocking_output_stream(monkeypatch, shape, expected_channels):
+    import numpy as np
+
+    from openjarvis.speech.voice_io import play_wav
+
+    samples = np.zeros(shape, dtype="float32")
+    read = Mock(return_value=(samples, 24000))
+    stream = Mock()
+    stream.__enter__ = Mock(return_value=stream)
+    stream.__exit__ = Mock(return_value=None)
+
+    device = SimpleNamespace(OutputStream=Mock(return_value=stream))
+    monkeypatch.setitem(sys.modules, "sounddevice", device)
+    monkeypatch.setitem(sys.modules, "soundfile", SimpleNamespace(read=read))
+
+    play_wav(b"fake wav data")
+
+    device.OutputStream.assert_called_once_with(
+        samplerate=24000,
+        channels=expected_channels,
+        dtype="float32",
+    )
+    stream.write.assert_called_once()
+    np.testing.assert_array_equal(stream.write.call_args.args[0], samples)

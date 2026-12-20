@@ -143,8 +143,14 @@ def play_wav(audio: bytes, sample_rate: int = 24000) -> None:
         )
         sr = sample_rate
 
-    sd.play(data, sr)
-    sd.wait()
+    channels = 1 if data.ndim == 1 else data.shape[1]
+
+    with sd.OutputStream(
+        samplerate=sr,
+        channels=channels,
+        dtype="float32",
+    ) as stream:
+        stream.write(data)
 
 
 __all__ = ["play_audio_file", "play_wav", "record_until_silence"]
