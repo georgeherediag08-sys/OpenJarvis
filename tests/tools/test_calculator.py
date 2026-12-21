@@ -19,6 +19,10 @@ class TestSafeEval:
     def test_multiplication(self):
         assert safe_eval("4 * 5") == 20
 
+    def test_large_integer_precision(self):
+        expression = "(123456789 * 987654321) + 123456789"
+        assert safe_eval(expression) == 121932631236092058
+
     def test_division(self):
         assert safe_eval("10 / 4") == 2.5
 
@@ -81,7 +85,15 @@ class TestCalculatorTool:
         tool = CalculatorTool()
         result = tool.execute(expression="2 + 3 * 4")
         assert result.success is True
-        assert result.content == "14.0"
+        assert result.content == "14"
+
+    def test_large_integer_tool_result_is_exact(self):
+        tool = CalculatorTool()
+        result = tool.execute(
+            expression="(123456789 * 987654321) + 123456789"
+        )
+        assert result.success is True
+        assert result.content == "121932631236092058"
 
     def test_empty_expression(self):
         tool = CalculatorTool()

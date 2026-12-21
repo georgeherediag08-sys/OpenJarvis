@@ -273,16 +273,69 @@ class NativeReActAgent(ToolUsingAgent):
             "total_tokens": 0,
         }
 
+        # Provide native function-calling definitions when supported.
+        openai_tools = self._executor.get_openai_tools() if self._tools else []
+
         for _turn in range(self._max_turns):
             turns += 1
 
             if self._loop_guard:
                 messages = self._loop_guard.compress_context(messages)
 
-            result = self._generate(messages)
+            gen_kwargs = {"tools": openai_tools} if openai_tools else {}
+            result = self._generate(messages, **gen_kwargs)
             usage = result.get("usage", {})
             for k in total_usage:
                 total_usage[k] += usage.get(k, 0)
+
+            # Handle native tool calls before parsing text-based ReAct output.
+            raw_tool_calls = result.get("tool_calls", [])
+            if raw_tool_calls:
+                tool_calls = [
+                    ToolCall(
+                        id=tc.get("id") or f"react_{turns}_{i}",
+                        name=tc.get("name", ""),
+                        arguments=tc.get("arguments") or "{}",
+                    )
+                    for i, tc in enumerate(raw_tool_calls)
+                ]
+
+                messages.append(
+                    Message(
+                        role=Role.ASSISTANT,
+                        content=result.get("content", ""),
+                        tool_calls=tool_calls,
+                    )
+                )
+
+                for tool_call in tool_calls:
+                    if self._loop_guard:
+                        verdict = self._loop_guard.check_call(
+                            tool_call.name,
+                            tool_call.arguments,
+                        )
+                        if verdict.blocked:
+                            tool_result = ToolResult(
+                                tool_name=tool_call.name,
+                                content=f"Loop guard: {verdict.reason}",
+                                success=False,
+                            )
+                        else:
+                            tool_result = self._executor.execute(tool_call)
+                    else:
+                        tool_result = self._executor.execute(tool_call)
+
+                    all_tool_results.append(tool_result)
+                    messages.append(
+                        Message(
+                            role=Role.TOOL,
+                            content=tool_result.content,
+                            tool_call_id=tool_call.id,
+                            name=tool_call.name,
+                        )
+                    )
+
+                continue
 
             content = result.get("content", "")
             parsed = self._parse_response(content)

@@ -327,6 +327,55 @@ def chat(
                     rate_limiter=security.rate_limiter,
                     agent_id=agent_key,
                 )
+
+                # Live tool-call trace for interactive chat.
+                from openjarvis.core.events import EventType
+
+                def _chat_tool_args(arguments):
+                    if not isinstance(arguments, dict) or not arguments:
+                        return ""
+                    for key in ("expression", "query", "url", "path", "thought"):
+                        value = arguments.get(key)
+                        if value:
+                            return f"{key}={str(value).replace(chr(10), ' ')[:80]}"
+                    return ", ".join(
+                        f"{k}={str(v)[:40]}"
+                        for k, v in list(arguments.items())[:2]
+                    )
+
+                def _on_chat_tool_start(event):
+                    data = event.data
+                    if data.get("agent") != agent_key:
+                        return
+                    tool = str(data.get("tool", "?"))
+                    args = _chat_tool_args(data.get("arguments", {}))
+                    suffix = f"  {args}" if args else ""
+                    console.print(f"  -> {tool}{suffix}", markup=False)
+
+                def _on_chat_tool_end(event):
+                    data = event.data
+                    if data.get("agent") != agent_key:
+                        return
+                    status = "OK" if data.get("success", True) else "FAILED"
+                    latency = data.get("latency", 0.0)
+                    console.print(
+                        f"     [{status}] {latency:.2f}s",
+                        markup=False,
+                    )
+
+                bus.subscribe(EventType.TOOL_CALL_START, _on_chat_tool_start)
+                bus.subscribe(EventType.TOOL_CALL_END, _on_chat_tool_end)
+                context.call_on_close(
+                    lambda: bus.unsubscribe(
+                        EventType.TOOL_CALL_START, _on_chat_tool_start
+                    )
+                )
+                context.call_on_close(
+                    lambda: bus.unsubscribe(
+                        EventType.TOOL_CALL_END, _on_chat_tool_end
+                    )
+                )
+
                 if agent is not None and engine_kwargs:
                     # Agents like NativeReActAgent do not accept engine_options
                     # in __init__; session opts live on BaseAgent._engine_options.

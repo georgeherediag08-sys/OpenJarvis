@@ -419,6 +419,59 @@ class TestNativeReActAgent:
         assert result.tool_results[0].content == "21"
         assert result.tool_results[0].success is True
 
+    def test_native_tool_call_execution(self):
+        """Native function calls are executed and returned as tool messages."""
+        engine = MagicMock(engine_id="mock")
+        engine.generate.side_effect = [
+            _engine_response(
+                "",
+                tool_calls=[
+                    {
+                        "id": "call_123",
+                        "name": "calculator",
+                        "arguments": '{"expression": "6*7"}',
+                    }
+                ],
+            ),
+            _engine_response("Thought: Done.\\nFinal Answer: 42"),
+        ]
+
+        tool = _CalculatorStub()
+        tool.execute = MagicMock(wraps=tool.execute)
+        agent = NativeReActAgent(engine, "test-model", tools=[tool])
+
+        result = agent.run("Calculate 6 times 7 using the calculator.")
+
+        assert result.content == "42"
+        assert result.turns == 2
+        assert len(result.tool_results) == 1
+        assert result.tool_results[0].content == "42"
+        assert result.tool_results[0].success is True
+        tool.execute.assert_called_once_with(expression="6*7")
+
+        # The agent must send native tool definitions to the engine.
+        first_call = engine.generate.call_args_list[0]
+        assert "tools" in first_call.kwargs
+        assert first_call.kwargs["tools"]
+
+        # The next model request must contain the assistant tool call
+        # and the matching tool observation.
+        second_messages = engine.generate.call_args_list[1].args[0]
+        assistant_message = next(
+            m for m in second_messages
+            if m.role == Role.ASSISTANT and m.tool_calls
+        )
+        tool_message = next(
+            m for m in second_messages
+            if m.role == Role.TOOL
+        )
+
+        assert assistant_message.tool_calls[0].id == "call_123"
+        assert assistant_message.tool_calls[0].name == "calculator"
+        assert tool_message.tool_call_id == "call_123"
+        assert tool_message.name == "calculator"
+        assert tool_message.content == "42"
+
     def test_multi_tool_turns(self):
         """Three tool calls before final answer."""
         engine = MagicMock()
