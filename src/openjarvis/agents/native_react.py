@@ -242,20 +242,43 @@ class NativeReActAgent(ToolUsingAgent):
             )
         else:
             skill_examples_block = ""
-        # Respect $OPENJARVIS_HOME override for the base template (M2+ work).
+        # Respect $OPENJARVIS_HOME override for the base template.
         prompt_template = (
             load_system_prompt_override("native_react") or REACT_SYSTEM_PROMPT
         )
-        # External overrides may not include the {skill_examples} slot.
-        try:
-            system_prompt = prompt_template.format(
-                tool_descriptions=tool_desc,
-                skill_examples=skill_examples_block,
-            )
-        except KeyError:
-            system_prompt = prompt_template.format(tool_descriptions=tool_desc)
-            if skill_examples_block:
-                system_prompt = system_prompt + "\n\n" + skill_examples_block
+
+        if self._tools:
+            # Native function calling uses a separate protocol from textual ReAct.
+            system_prompt = f"""You are JARVIS, an accurate and reliable AI assistant.
+
+You have access to the tools provided through native function calling.
+
+## Tool usage
+- Use native tool calls whenever a tool is needed.
+- Never simulate tool calls using textual Action / Action Input.
+- Read the actual tool result before responding.
+- If the tool result answers the request, provide the final answer immediately.
+- Never repeat a tool call with identical arguments unless the user explicitly asks you to.
+- Never invent tool results or claim a tool failed without evidence.
+
+## Available tools
+{tool_desc}
+
+{skill_examples_block}
+"""
+        else:
+            # Without native tools, retain the original ReAct protocol.
+            try:
+                system_prompt = prompt_template.format(
+                    tool_descriptions=tool_desc,
+                    skill_examples=skill_examples_block,
+                )
+            except KeyError:
+                system_prompt = prompt_template.format(
+                    tool_descriptions=tool_desc
+                )
+                if skill_examples_block:
+                    system_prompt += "\n\n" + skill_examples_block
 
         messages = self._build_messages(input, context, system_prompt=system_prompt)
 
@@ -284,6 +307,7 @@ class NativeReActAgent(ToolUsingAgent):
 
             gen_kwargs = {"tools": openai_tools} if openai_tools else {}
             result = self._generate(messages, **gen_kwargs)
+
             usage = result.get("usage", {})
             for k in total_usage:
                 total_usage[k] += usage.get(k, 0)
